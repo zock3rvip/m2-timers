@@ -953,6 +953,7 @@ function okStep(f, d, lo, hi, k, i){
   if(f==="games") cur = Number(s.games)||1; else if(f==="brk") cur = Number((s.brk||{})[k])||0; else cur = Number(((o.plan||[])[i]||{}).j)||1;
   okSet(f==="plan_n"?"plan_n":f, ctlN(cur+d,lo,hi), k, i);
 }
+function mcWin(v){ ctlSet("macro_set", {k:"win", v}, st=>{ (st.macro.set = st.macro.set||{}).win = v; }); }
 function mcS(k, v, lo, hi, dec){
   let n = Number(String(v).replace(",",".")); if(!isFinite(n)) n = lo; n = Math.min(hi, Math.max(lo, n)); if(!dec) n = Math.round(n);
   ctlSet("macro_set", {k, v:n}, st=>{ (st.macro.set = st.macro.set||{})[k] = String(n); });
@@ -1003,6 +1004,7 @@ function renderCtl(){
     + (capRun ? `<div class="ctl-l">${m.start?"⏱ A começar…":"⏱ Próxima capa · tecla "+esc(m.nk||"")}${m.rep?" · ronda "+(m.rep+1):""}</div>${m.who?`<div class="ctl-l">👤 A puxar capas em <b>${esc(m.who)}</b></div>`:""}<div class="ctl-bar"><i id="ctlbar-i" style="width:0%"></i><u id="ctlbar-t"></u></div>` : "")
     + (run && m.id==="capas" && m.cap ? capViz(m.cap) : "")
     + `<div class="fld"><span>Quantas capas</span><select ${lockM?"disabled":""} onchange="mcS('count',this.value,1,8,0)">${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${String(MS.count)===String(n)?" selected":""}>${n}</option>`).join("")}</select></div>`
+    + `<div class="fld"><span>Ler capas em<small>personagem cuja barra é lida</small></span><select ${off?"disabled":""} onchange="mcWin(this.value)"><option value="">Automático</option>${(m.wins||[]).map(w=>`<option value="${esc(w.k)}"${MS.win===w.k?" selected":""}>${esc(w.n)}</option>`).join("")}${MS.win && !(m.wins||[]).some(w=>w.k===MS.win)?`<option value="${esc(MS.win)}" selected>(janela fechada)</option>`:""}</select></div>`
     + mfld("Tempo entre teclas","gap",0,3600,true,"s") + mfld("Rondas (0 = sem fim)","reps",0,9999,false,"×")
     + `<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","delay",0,60,true,"s")}${mfld("Segurar cada tecla","hold",20,5000,false,"ms")}</details>` + mrun("capas") + `</div>`;
   const zz = `<div class="ctl-c"><div class="ctl-h">${ICimg("z",30)}<b>Carregar no Z</b><span class="ctl-p ${run&&m.id==="z"?"on":""}">${run&&m.id==="z"?"A correr":"Parada"}</span></div>${mfld("Tempo entre cada Z","zgap",10,60000,false,"ms")}<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","zdelay",0,60,true,"s")}${mfld("Segurar o Z","zhold",10,5000,false,"ms")}</details>${mrun("z")}</div>`;
