@@ -972,6 +972,12 @@ function mcS(k, v, lo, hi, dec){
 }
 const SHOT = { k:"", img:"", t:0, busy:false };
 function ctlPanic(){ ctlSend("okey_stop"); ctlSend("macro_stop"); }
+function shotZoom(){      // imagem em ecrã inteiro, maior que o ecrã: arrasta e aproxima com os dedos
+  if(!SHOT.img) return; const d=document.createElement("div");
+  d.style.cssText="position:fixed;inset:0;z-index:99999;background:#000;overflow:auto;-webkit-overflow-scrolling:touch";
+  d.innerHTML='<img src="'+SHOT.img+'" style="width:230%;max-width:none;display:block"><button style="position:fixed;top:12px;right:12px;z-index:2;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.9);font-size:22px;font-weight:700">✕</button>';
+  d.querySelector("button").onclick=()=>d.remove(); document.body.appendChild(d);
+}
 async function ctlShot(){
   if(SHOT.busy) return; if(!ctlOnline()){ toast("O PC não está ligado ao Helparino", "bad"); return; }
   SHOT.busy = true; renderSet(true);
@@ -990,7 +996,7 @@ function ctlTop(m, off){
   const ws = m.wins||[], ago = SHOT.t ? Math.max(0, Math.round((Date.now()-SHOT.t)/1000)) : 0;
   return `<div class="ctl-b" style="margin:0 0 10px"><button class="cbtn stop" ${off?"disabled":""} onclick="ctlPanic()">🛑 Parar tudo (okeys e macros)</button></div>`
     + `<div class="ctl-c"><div class="ctl-h"><b>📷 Ver o jogo</b></div><div class="fld"><span>Janela</span><select ${off?"disabled":""} onchange="SHOT.k=this.value"><option value="">A primeira visível</option>${ws.map(w=>`<option value="${esc(w.k)}"${SHOT.k===w.k?" selected":""}>${esc(w.n)}</option>`).join("")}</select></div>`
-    + (SHOT.img ? `<img src="${SHOT.img}" style="width:100%;border-radius:10px;margin-top:8px"><div class="ctl-m" style="margin:4px 0">Captura de há ${ago<60?ago+" s":Math.round(ago/60)+" min"}</div>` : "")
+    + (SHOT.img ? `<img src="${SHOT.img}" onclick="shotZoom()" style="width:100%;border-radius:10px;margin-top:8px"><div class="ctl-m" style="margin:4px 0">Toca na imagem para ampliar</div><div class="ctl-m" style="margin:4px 0">Captura de há ${ago<60?ago+" s":Math.round(ago/60)+" min"}</div>` : "")
     + `<div class="ctl-b"><button class="cbtn" ${off||SHOT.busy?"disabled":""} onclick="ctlShot()">${SHOT.busy?"A capturar…":"📷 Capturar agora"}</button></div></div>`;
 }
 function renderCtl(){
