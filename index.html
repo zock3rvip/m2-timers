@@ -960,11 +960,35 @@ function mcS(k, v, lo, hi, dec){
   let n = Number(String(v).replace(",",".")); if(!isFinite(n)) n = lo; n = Math.min(hi, Math.max(lo, n)); if(!dec) n = Math.round(n);
   ctlSet("macro_set", {k, v:n}, st=>{ (st.macro.set = st.macro.set||{})[k] = String(n); });
 }
+const SHOT = { k:"", img:"", t:0, busy:false };
+function ctlPanic(){ ctlSend("okey_stop"); ctlSend("macro_stop"); }
+async function ctlShot(){
+  if(SHOT.busy) return; if(!ctlOnline()){ toast("O PC não está ligado ao Helparino", "bad"); return; }
+  SHOT.busy = true; renderSet(true);
+  try{
+    const r = await SB.rest("m2_cmds", {method:"POST", headers:{Prefer:"return=representation"}, body:JSON.stringify({cmd:"okey_set", args:{f:"shot", k:SHOT.k}})}), id = r && r[0] && r[0].id;
+    for(let i=0;i<24 && id;i++){
+      await new Promise(x=>setTimeout(x,900));
+      const q = await SB.rest("m2_cmds?select=status,result&id=eq."+id), c = q && q[0]; if(!c) break;
+      if(c.status!=="pending"){ if(c.status==="done" && /^data:image\//.test(c.result||"")){ SHOT.img = c.result; SHOT.t = Date.now(); } else toast("⚠ "+(c.result||"Falhou"), "bad"); break; }
+      if(i===23) toast("O PC não respondeu", "bad");
+    }
+  }catch(e){ toast("Não consegui pedir a captura", "bad"); }
+  SHOT.busy = false; renderSet(true);
+}
+function ctlTop(m, off){
+  const ws = m.wins||[], ago = SHOT.t ? Math.max(0, Math.round((Date.now()-SHOT.t)/1000)) : 0;
+  return `<div class="ctl-b" style="margin:0 0 10px"><button class="cbtn stop" ${off?"disabled":""} onclick="ctlPanic()">🛑 Parar tudo (okeys e macros)</button></div>`
+    + `<div class="ctl-c"><div class="ctl-h"><b>📷 Ver o jogo</b></div><div class="fld"><span>Janela</span><select ${off?"disabled":""} onchange="SHOT.k=this.value"><option value="">A primeira visível</option>${ws.map(w=>`<option value="${esc(w.k)}"${SHOT.k===w.k?" selected":""}>${esc(w.n)}</option>`).join("")}</select></div>`
+    + (SHOT.img ? `<img src="${SHOT.img}" style="width:100%;border-radius:10px;margin-top:8px"><div class="ctl-m" style="margin:4px 0">Captura de há ${ago<60?ago+" s":Math.round(ago/60)+" min"}</div>` : "")
+    + `<div class="ctl-b"><button class="cbtn" ${off||SHOT.busy?"disabled":""} onclick="ctlShot()">${SHOT.busy?"A capturar…":"📷 Capturar agora"}</button></div></div>`;
+}
 function renderCtl(){
   const st = CTL.st, on = ctlOnline(), sub = UI.tab==="ev"?"okey":"macro", off = !on, BACK = "";
   let h = BACK + `<div class="ctl-pc ${on?"on":""}"><i></i><b>${on?"PC ligado":"PC sem sinal"}</b><span>${on?"Helparino aberto no PC":"Abre o Helparino no PC com esta conta"}</span></div>`;
   if(!st){ $("list").innerHTML = h + `<div class="empty"><div class="eico">🎮</div><b>Ainda sem dados do PC</b>Abre o Helparino no PC (versão nova) e liga «Controlo pelo telemóvel» nas Definições do Helparino.</div>`; return; }
   const o = st.okey||{}, m = st.macro||{}, S = o.set||{}, MS = m.set||{}, brk = S.brk||{};
+  h += ctlTop(m, off);
   const stp = (label, val, lo, hi, step, ch, dis, unit) => `<div class="fld"><span>${label}</span><div class="stp"><button ${dis?"disabled":""} onclick="${step(-1)}">−</button><input type="number" inputmode="numeric" min="${lo}" max="${hi}" value="${esc(val)}" ${dis?"disabled":""} onchange="${ch}"><button ${dis?"disabled":""} onclick="${step(1)}">+</button>${unit?`<em>${unit}</em>`:""}</div></div>`;
   const sw = (label, sm, val, fn, dis) => `<div class="fld"><span>${label}${sm?`<small>${sm}</small>`:""}</span><button class="swt ${val?"on":""}" ${dis?"disabled":""} onclick="${fn}"><i></i></button></div>`;
   if(sub==="okey"){
@@ -998,7 +1022,7 @@ function renderCtl(){
     $("list").innerHTML = h + ok + jg + pl + op + (o.on?`<div class="ctl-m" style="margin:6px 4px">Para mudar os jogos e os personagens, pára primeiro os okeys.</div>`:"") + `<div style="height:110px"></div>`;
     return;
   }
-  const run = m.st==="play", lockM = off || run;
+  const sq = m.seq||{}, run = m.st==="play" || !!sq.on, lockM = off || run;
   const mfld = (label,k,lo,hi,dec,unit) => `<div class="fld"><span>${label}</span><div class="stp"><input type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${dec?"0.1":"1"}" value="${esc(MS[k]||"")}" ${lockM?"disabled":""} onchange="mcS('${k}',this.value,${lo},${hi},${dec?1:0})"><em>${unit}</em></div></div>`;
   const mrun = (id) => { const r = run && m.id===id; return `<div class="ctl-b">${r ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('macro_stop')">⏹ Parar</button>` : `<button class="cbtn" ${off||run?"disabled":""} onclick="ctlSend('macro_start',{id:'${id}'})">▶ Ligar</button>`}</div>`; };
   const capRun = run && m.id==="capas" && typeof m.left==="number";
@@ -1012,7 +1036,9 @@ function renderCtl(){
     + `<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","delay",0,60,true,"s")}${mfld("Segurar cada tecla","hold",20,5000,false,"ms")}</details>` + mrun("capas") + `</div>`;
   const zz = `<div class="ctl-c"><div class="ctl-h">${ICimg("z",30)}<b>Carregar no Z</b><span class="ctl-p ${run&&m.id==="z"?"on":""}">${run&&m.id==="z"?"A correr":"Parada"}</span></div>${mfld("Tempo entre cada Z","zgap",10,60000,false,"ms")}<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","zdelay",0,60,true,"s")}${mfld("Segurar o Z","zhold",10,5000,false,"ms")}</details>${mrun("z")}</div>`;
   const rr = `<div class="ctl-c"><div class="ctl-h">${ICrc}<b>RightClick</b><span class="ctl-p ${run&&m.id==="rclick"?"on":""}">${run&&m.id==="rclick"?"A correr":"Parada"}</span></div>${mfld("Tempo entre cliques","rgap",10,60000,false,"ms")}<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","rdelay",0,60,true,"s")}${mfld("Segurar o clique","rhold",10,5000,false,"ms")}</details>${mrun("rclick")}</div>`;
-  $("list").innerHTML = h + capas + zz + rr + (run?`<div class="ctl-m" style="margin:6px 4px">Para mudar os valores, pára primeiro a macro.</div>`:"") + `<div style="height:110px"></div>`; ctlBar();
+  const SN = {capas:"Capas", z:"Z", rclick:"Clique direito"};
+  const seqC = (sq.steps&&sq.steps.length) ? `<div class="ctl-c"><div class="ctl-h"><b>🔁 Sequência</b><span class="ctl-p ${sq.on?"on":""}">${sq.on?"A correr · passo "+Math.min((sq.i||0)+1,sq.n)+"/"+sq.n:"Parada"}</span></div><div class="ctl-l">${sq.steps.map(x=>SN[x.id]+(x.min?" "+x.min+" min":"")).join(" → ")}${sq.loop?" ↻":""}</div><div class="ctl-b">${sq.on?`<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('macro_stop')">⏹ Parar sequência</button>`:`<button class="cbtn" ${off||run?"disabled":""} onclick="ctlSend('macro_start',{id:'seq'})">▶ Ligar sequência</button>`}</div><div class="ctl-m" style="margin:4px 0">Os passos mudam-se no Helparino, no PC.</div></div>` : "";
+  $("list").innerHTML = h + capas + seqC + zz + rr + (run?`<div class="ctl-m" style="margin:6px 4px">Para mudar os valores, pára primeiro a macro.</div>`:"") + `<div style="height:110px"></div>`; ctlBar();
 }
 const INST = { ev:null, ios: /iphone|ipad|ipod/i.test(navigator.userAgent),
   standalone: () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true,
