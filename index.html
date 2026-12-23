@@ -1000,7 +1000,7 @@ function renderCtl(){
   const mrun = (id) => { const r = run && m.id===id; return `<div class="ctl-b">${r ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('macro_stop')">⏹ Parar</button>` : `<button class="cbtn" ${off||run?"disabled":""} onclick="ctlSend('macro_start',{id:'${id}'})">▶ Ligar</button>`}</div>`; };
   const capRun = run && m.id==="capas" && typeof m.left==="number";
   const capas = `<div class="ctl-c"><div class="ctl-h">${ICimg("capas",30)}<b>Puxar packs de capas</b><span class="ctl-p ${run&&m.id==="capas"?"on":""}">${run&&m.id==="capas"?"A correr":"Parada"}</span></div>`
-    + (capRun ? `<div class="ctl-l">${m.start?"⏱ A começar…":"⏱ Próxima capa · tecla "+esc(m.nk||"")}${m.rep?" · ronda "+(m.rep+1):""}</div><div class="ctl-bar"><i id="ctlbar-i" style="width:0%"></i><u id="ctlbar-t"></u></div>` : "")
+    + (capRun ? `<div class="ctl-l">${m.start?"⏱ A começar…":"⏱ Próxima capa · tecla "+esc(m.nk||"")}${m.rep?" · ronda "+(m.rep+1):""}</div>${m.who?`<div class="ctl-l">👤 A puxar capas em <b>${esc(m.who)}</b></div>`:""}<div class="ctl-bar"><i id="ctlbar-i" style="width:0%"></i><u id="ctlbar-t"></u></div>` : "")
     + (run && m.id==="capas" && m.cap ? capViz(m.cap) : "")
     + `<div class="fld"><span>Quantas capas</span><select ${lockM?"disabled":""} onchange="mcS('count',this.value,1,8,0)">${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${String(MS.count)===String(n)?" selected":""}>${n}</option>`).join("")}</select></div>`
     + mfld("Tempo entre teclas","gap",0,3600,true,"s") + mfld("Rondas (0 = sem fim)","reps",0,9999,false,"×")
