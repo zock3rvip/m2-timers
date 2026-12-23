@@ -451,6 +451,21 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .set-pill{font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:99px;background:rgba(255,255,255,.08);color:var(--muted)}
 .set-pill.on{background:rgba(52,211,153,.18);color:#34d399}
 .back{display:flex;align-items:center;gap:6px;color:var(--a2);font-weight:700;margin:2px 0 10px;font-size:15px;background:none;border:0;padding:6px 0}
+
+.fld{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-weight:600;font-size:14px}
+.fld>span small{display:block;color:var(--muted);font-size:12px;font-weight:500}
+.fld select,.fld input,.stp input{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 10px;font:inherit;font-weight:700;min-width:0}
+.stp{display:flex;align-items:center;gap:6px}.stp input{width:64px;text-align:center}.stp em{color:var(--muted);font-style:normal;font-size:12.5px;min-width:30px}
+.stp button,.plx button{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:17px;font-weight:800}
+.plx{display:flex;gap:5px}.plx button{width:30px;height:30px;font-size:13px}.plx .del{color:var(--bad)}
+.seg{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.seg>button{flex:none;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--muted);font-weight:700;font-size:13px}
+.seg>button.on{color:#fff;background:linear-gradient(90deg,rgba(139,92,246,.4),rgba(34,211,238,.18));border-color:rgba(139,92,246,.5)}
+.plr{padding:10px 0;border-top:1px solid var(--line)}.plt{display:flex;align-items:center;gap:8px}.plt select{flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px;font:inherit;font-weight:700}
+.plb{width:24px;height:24px;border-radius:8px;background:rgba(139,92,246,.3);display:grid;place-items:center;font-size:12px;font-weight:800;flex:none}
+.swt{width:50px;height:30px;border-radius:99px;border:0;background:rgba(255,255,255,.14);position:relative;flex:none;transition:.15s}.swt i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.15s}.swt.on{background:#8b5cf6}.swt.on i{left:23px}
+.adv{margin-top:6px}.adv summary{color:var(--muted);font-size:13px;font-weight:700;padding:8px 0;cursor:pointer}
+.cbtn.sec{background:var(--card2);color:var(--text);border:1px solid var(--line);width:100%;margin-top:8px}
+button:disabled,select:disabled,input:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -857,6 +872,7 @@ async function ctlPoll(force){
       const first = !CTL.upd, changed = row.updated_at !== CTL.upd;
       if(changed){ CTL.upd = row.updated_at; if(!first || Math.abs(Date.now()-Date.parse(row.updated_at)) < 75000) CTL.seenAt = Date.now(); }
       const j = JSON.stringify(row.data), diff = j !== JSON.stringify(CTL.st);
+      if(CTL.hold && Date.now()-CTL.hold<8000 && CTL.st && row.data && row.data.okey){ const L = CTL.st; row.data.okey.set = L.okey.set; row.data.okey.plan = L.okey.plan; if(row.data.macro && L.macro) row.data.macro.set = L.macro.set; }
       CTL.st = row.data;
       if(UI.tab==="set" && (diff || changed)) renderSet();
     } else { CTL.st = null; if(UI.tab==="set") renderSet(); }
@@ -881,34 +897,103 @@ async function ctlSend(cmd, args, ask){
 }
 const ctlFmt = ms => { const s = Math.max(0, Math.ceil(ms/1000)); return s>=60 ? Math.floor(s/60)+":"+String(s%60).padStart(2,"0") : s+" s"; };
 function ctlMacroLeft(m){ return m && typeof m.left==="number" ? Math.max(0, m.left - (Date.now()-CTL.seenAt)) : null; }
+const ctlN = (v,lo,hi) => Math.min(hi, Math.max(lo, Math.floor(Number(v))||0));
+const cQ = []; let cQb = false;
+async function ctlFlush(){
+  if(cQb) return; cQb = true;
+  while(cQ.length){
+    const {cmd,args} = cQ.shift();
+    try{
+      const r = await SB.rest("m2_cmds", {method:"POST", headers:{Prefer:"return=representation"}, body:JSON.stringify({cmd, args})});
+      const id = r && r[0] && r[0].id;
+      for(let i=0;i<14 && id;i++){
+        await new Promise(x=>setTimeout(x,900));
+        const q = await SB.rest("m2_cmds?select=status,result&id=eq."+id), c = q && q[0]; if(!c) break;
+        if(c.status!=="pending"){ if(c.status!=="done"){ CTL.hold = 0; toast("⚠ "+(c.result||"Não foi aplicado"), "bad"); } break; }
+        if(i===13){ CTL.hold = 0; toast("O PC não respondeu", "bad"); }
+      }
+    }catch(e){ CTL.hold = 0; toast("Não consegui enviar a alteração", "bad"); }
+  }
+  cQb = false; ctlPoll(true);
+}
+function ctlSet(cmd, args, apply){
+  if(!ctlOnline()){ toast("O PC não está ligado ao Helparino", "bad"); return; }
+  if(apply && CTL.st){ try{ apply(CTL.st); }catch(e){} }
+  CTL.hold = Date.now(); cQ.push({cmd,args}); ctlFlush(); renderSet(true);
+}
+function okSet(f, v, k, i){
+  const a = {f, v}; if(k!==undefined) a.k = k; if(i!==undefined) a.i = i;
+  ctlSet("okey_set", a, st=>{ const o = st.okey, s = o.set = o.set||{}, P = o.plan||[];
+    if(f==="games") s.games = String(ctlN(v,1,999));
+    else if(f==="all") s.all = !!v;
+    else if(f==="speed") s.speed = String(v);
+    else if(f==="brk"){ s.brk = s.brk||{}; s.brk[k] = String(ctlN(v,0,999)); }
+    else if(f==="dc") s.dc = !!v;
+    else if(f==="plan_del") P.splice(i,1);
+    else if(f==="plan_n") P[i].j = ctlN(v,0,999);
+    else if(f==="plan_all") P[i].j = v ? 0 : Math.max(1, Number(s.games)||10);
+    else if(f==="plan_key"){ P[i].k = v; const w = (o.wins||[]).find(x=>x.k===v); if(w) P[i].n = w.n; }
+    else if(f==="plan_move"){ const j = i+(v<0?-1:1); if(P[j]){ const t = P[i]; P[i] = P[j]; P[j] = t; } }
+  });
+}
+function okStep(f, d, lo, hi, k, i){
+  const o = (CTL.st&&CTL.st.okey)||{}, s = o.set||{}; let cur;
+  if(f==="games") cur = Number(s.games)||1; else if(f==="brk") cur = Number((s.brk||{})[k])||0; else cur = Number(((o.plan||[])[i]||{}).j)||1;
+  okSet(f==="plan_n"?"plan_n":f, ctlN(cur+d,lo,hi), k, i);
+}
+function mcS(k, v, lo, hi, dec){
+  let n = Number(String(v).replace(",",".")); if(!isFinite(n)) n = lo; n = Math.min(hi, Math.max(lo, n)); if(!dec) n = Math.round(n);
+  ctlSet("macro_set", {k, v:n}, st=>{ (st.macro.set = st.macro.set||{})[k] = String(n); });
+}
 function renderCtl(){
-  const st = CTL.st, on = ctlOnline(), sub = UI.sub, BACK = `<button class="back" onclick="setSub('')">‹ Definições</button>`;
+  const st = CTL.st, on = ctlOnline(), sub = UI.sub, off = !on, BACK = `<button class="back" onclick="setSub('')">‹ Definições</button>`;
   let h = BACK + `<div class="ctl-pc ${on?"on":""}"><i></i><b>${on?"PC ligado":"PC sem sinal"}</b><span>${on?"Helparino aberto no PC":"Abre o Helparino no PC com esta conta"}</span></div>`;
   if(!st){ $("list").innerHTML = h + `<div class="empty"><div class="eico">🎮</div><b>Ainda sem dados do PC</b>Abre o Helparino no PC (versão nova) e liga «Controlo pelo telemóvel» nas Definições do Helparino.</div>`; return; }
-  const o = st.okey||{}, m = st.macro||{}, off = !on;
-  const sum = (o.chars||[]).reduce((a,c)=>({j:a.j+c.j,g:a.g+c.g,s:a.s+c.s,b:a.b+c.b}),{j:0,g:0,s:0,b:0});
-  let ok = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">🃏</span><b>Okeys</b><span class="ctl-p ${o.on?"on":""}">${o.on?"A correr":"Parado"}</span></div>`;
-  if(o.on){
-    ok += `<div class="ctl-l">${o.cur?"👤 <b>"+esc(o.cur)+"</b>"+(o.pn>1?" · personagem "+(o.pi+1)+"/"+o.pn:""):"A jogar"}</div>`;
-    const pct = o.total>0 ? Math.min(100, 100*(o.done||0)/o.total) : 100;
-    ok += `<div class="ctl-bar"><i style="width:${pct.toFixed(1)}%"></i><u>${o.total>0 ? (o.done||0)+" / "+o.total+" jogos" : (o.done||0)+" jogos (até acabarem os baralhos)"}</u></div>`;
-    ok += `<div class="ctl-ch"><span>🥇 ${sum.g}</span><span>🥈 ${sum.s}</span><span>🥉 ${sum.b}</span></div>`;
-    ok += `<div class="ctl-m">${esc(o.msg||"")}</div>`;
-  } else {
-    if(o.msg) ok += `<div class="ctl-m">${esc(o.msg)}</div>`;
-    ok += `<div class="ctl-l">${(o.plan||[]).length ? "Plano: "+o.plan.map(x=>esc(x.n)+" ×"+(x.j||"todos")).join(" · ") : "Sem plano: usa o personagem escolhido no PC"}</div>`;
+  const o = st.okey||{}, m = st.macro||{}, S = o.set||{}, MS = m.set||{}, brk = S.brk||{};
+  const stp = (label, val, lo, hi, step, ch, dis, unit) => `<div class="fld"><span>${label}</span><div class="stp"><button ${dis?"disabled":""} onclick="${step(-1)}">−</button><input type="number" inputmode="numeric" min="${lo}" max="${hi}" value="${esc(val)}" ${dis?"disabled":""} onchange="${ch}"><button ${dis?"disabled":""} onclick="${step(1)}">+</button>${unit?`<em>${unit}</em>`:""}</div></div>`;
+  const sw = (label, sm, val, fn, dis) => `<div class="fld"><span>${label}${sm?`<small>${sm}</small>`:""}</span><button class="swt ${val?"on":""}" ${dis?"disabled":""} onclick="${fn}"><i></i></button></div>`;
+  if(sub==="okey"){
+    const lock = off || o.on, P = o.plan||[], W = o.wins||[], all = !!S.all;
+    let ok = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">🃏</span><b>Okeys</b><span class="ctl-p ${o.on?"on":""}">${o.on?"A correr":"Parado"}</span></div>`;
+    if(o.on){
+      ok += `<div class="ctl-l">${o.cur?"👤 <b>"+esc(o.cur)+"</b>"+(o.pn>1?" · personagem "+(o.pi+1)+"/"+o.pn:""):"A jogar"}</div>`;
+      const sum = (o.chars||[]).reduce((a,c)=>({g:a.g+c.g,s:a.s+c.s,b:a.b+c.b}),{g:0,s:0,b:0});
+      const pct = o.total>0 ? Math.min(100, 100*(o.done||0)/o.total) : 100;
+      ok += `<div class="ctl-bar"><i style="width:${pct.toFixed(1)}%"></i><u>${o.total>0 ? (o.done||0)+" / "+o.total+" jogos" : (o.done||0)+" jogos (até acabarem os baralhos)"}</u></div><div class="ctl-ch"><span>🥇 ${sum.g}</span><span>🥈 ${sum.s}</span><span>🥉 ${sum.b}</span></div><div class="ctl-m">${esc(o.msg||"")}</div>`;
+    } else if(o.msg) ok += `<div class="ctl-m">${esc(o.msg)}</div>`;
     if(o.can===false) ok += `<div class="ctl-m">⚠ Esta conta não tem permissão para o robot dos okeys.</div>`;
+    ok += `<div class="ctl-b">${o.on ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('okey_stop')">⏹ Parar okeys</button>`
+      : `<button class="cbtn" ${off||o.can===false||o.api===false?"disabled":""} onclick="ctlSend('okey_start',{},'Ligar os okeys no PC? Cada jogo gasta 30000 Yang e 1 baralho e o rato do PC vai ser usado.')">▶ Ligar okeys</button>`}</div></div>`;
+    let pl = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">👥</span><b>Personagens por ordem</b>${o.on?`<span class="ctl-p">bloqueado</span>`:""}</div>`;
+    if(!P.length) pl += `<div class="ctl-l">Sem lista: joga só o personagem escolhido no PC.</div>`;
+    pl += P.map((x,i)=>{ const a = x.j===0;
+      return `<div class="plr"><div class="plt"><span class="plb">${i+1}</span><select ${lock?"disabled":""} onchange="okSet('plan_key',this.value,undefined,${i})">${W.some(w=>w.k===x.k)?"":`<option value="${esc(x.k)}" selected>${esc(x.n)} · fechada</option>`}${W.map(w=>`<option value="${esc(w.k)}"${w.k===x.k?" selected":""}>${esc(w.n)}</option>`).join("")}</select>
+        <span class="plx"><button ${lock||i===0?"disabled":""} onclick="okSet('plan_move',-1,undefined,${i})">▲</button><button ${lock||i===P.length-1?"disabled":""} onclick="okSet('plan_move',1,undefined,${i})">▼</button><button class="del" ${lock?"disabled":""} onclick="okSet('plan_del',0,undefined,${i})">✕</button></span></div>
+        <div class="seg"><button class="${a?"on":""}" ${lock?"disabled":""} onclick="okSet('plan_all',true,undefined,${i})">♾ Todos</button><button class="${a?"":"on"}" ${lock?"disabled":""} onclick="okSet('plan_all',false,undefined,${i})">Número</button>
+        ${a?"":`<div class="stp"><button ${lock?"disabled":""} onclick="okStep('plan_n',-1,1,999,undefined,${i})">−</button><input type="number" inputmode="numeric" value="${x.j}" ${lock?"disabled":""} onchange="okSet('plan_n',this.value,undefined,${i})"><button ${lock?"disabled":""} onclick="okStep('plan_n',1,1,999,undefined,${i})">+</button></div>`}</div></div>`; }).join("");
+    pl += `<button class="cbtn sec" ${lock||P.length>=12?"disabled":""} onclick="okSet('plan_add',0)">＋ Adicionar personagem</button></div>`;
+    let jg = P.length ? "" : `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">🎲</span><b>Jogos</b></div><div class="seg"><button class="${all?"on":""}" ${lock?"disabled":""} onclick="okSet('all',true)">♾ Até acabarem</button><button class="${all?"":"on"}" ${lock?"disabled":""} onclick="okSet('all',false)">Número</button></div>${all?"":stp("Quantos jogos",S.games||"1",1,999,d=>`okStep('games',${d},1,999)`,`okSet('games',this.value)`,lock)}</div>`;
+    const op = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">⚙️</span><b>Opções</b></div>
+      <div class="fld"><span>Velocidade</span><select ${off?"disabled":""} onchange="okSet('speed',this.value)">${[["450","Rápido"],["800","Normal"],["1500","Lento"]].map(([v,n])=>`<option value="${v}"${String(S.speed)===v?" selected":""}>${n}</option>`).join("")}</select></div>
+      ${stp("Pausa a cada",brk.games||"0",0,999,d=>`okStep('brk',${d},0,999,'games')`,`okSet('brk',this.value,'games')`,lock,"jogos")}
+      ${stp("ou a cada",brk.mins||"0",0,999,d=>`okStep('brk',${d},0,999,'mins')`,`okSet('brk',this.value,'mins')`,lock,"min")}
+      ${stp("Pausa de",brk.len||"0",0,999,d=>`okStep('brk',${d},0,999,'len')`,`okSet('brk',this.value,'len')`,lock,"min")}
+      ${sw("🔔 Avisar no Discord","Quando o ciclo acabar ou parar",S.dc,`okSet('dc',${!S.dc})`,off)}</div>`;
+    $("list").innerHTML = h + ok + jg + pl + op + (o.on?`<div class="ctl-m" style="margin:6px 4px">Para mudar os jogos e os personagens, pára primeiro os okeys.</div>`:"") + `<div style="height:110px"></div>`;
+    return;
   }
-  ok += `<div class="ctl-b">${o.on ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('okey_stop')">⏹ Parar okeys</button>`
-    : `<button class="cbtn" ${off||o.can===false||o.api===false?"disabled":""} onclick="ctlSend('okey_start',{},'Ligar os okeys no PC? Cada jogo gasta 30000 Yang e 1 baralho e o rato do PC vai ser usado.')">▶ Ligar okeys</button>`}</div></div>`;
-  const mrow = (id,ico,name) => { const run = m.st==="play" && m.id===id;
-    return `<div class="ctl-mr"><span style="font-size:20px">${ico}</span><span class="n">${name}<small>${run ? (id==="capas" ? "A puxar capas"+(m.key?" · tecla "+esc(m.key):"")+(m.rep?" · ronda "+(m.rep+1):"") : "A correr") : "Parada"}</small></span>
-      ${run ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('macro_stop')">⏹ Parar</button>` : `<button class="cbtn" ${off||m.st==="play"?"disabled":""} onclick="ctlSend('macro_start',{id:'${id}'})">▶ Ligar</button>`}</div>`; };
-  const capRun = m.st==="play" && m.id==="capas" && typeof m.left==="number";
-  let mc = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">⌨️</span><b>Macros</b><span class="ctl-p ${m.st==="play"?"on":""}">${m.st==="play"?"A correr":"Paradas"}</span></div>`
-    + (capRun ? `<div class="ctl-l">${m.start?"⏱ A começar…":"⏱ Próxima capa · tecla "+esc(m.nk||"")}</div><div class="ctl-bar"><i id="ctlbar-i" style="width:0%"></i><u id="ctlbar-t"></u></div>` : "")
-    + mrow("capas","🧥","Puxar packs de capas") + mrow("z","🅩","Carregar no Z") + mrow("rclick","🖱","RightClick") + `</div>`;
-  $("list").innerHTML = h + (sub==="macro" ? mc : ok); ctlBar();
+  const run = m.st==="play", lockM = off || run;
+  const mfld = (label,k,lo,hi,dec,unit) => `<div class="fld"><span>${label}</span><div class="stp"><input type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${dec?"0.1":"1"}" value="${esc(MS[k]||"")}" ${lockM?"disabled":""} onchange="mcS('${k}',this.value,${lo},${hi},${dec?1:0})"><em>${unit}</em></div></div>`;
+  const mrun = (id) => { const r = run && m.id===id; return `<div class="ctl-b">${r ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('macro_stop')">⏹ Parar</button>` : `<button class="cbtn" ${off||run?"disabled":""} onclick="ctlSend('macro_start',{id:'${id}'})">▶ Ligar</button>`}</div>`; };
+  const capRun = run && m.id==="capas" && typeof m.left==="number";
+  const capas = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">🧥</span><b>Puxar packs de capas</b><span class="ctl-p ${run&&m.id==="capas"?"on":""}">${run&&m.id==="capas"?"A correr":"Parada"}</span></div>`
+    + (capRun ? `<div class="ctl-l">${m.start?"⏱ A começar…":"⏱ Próxima capa · tecla "+esc(m.nk||"")}${m.rep?" · ronda "+(m.rep+1):""}</div><div class="ctl-bar"><i id="ctlbar-i" style="width:0%"></i><u id="ctlbar-t"></u></div>` : "")
+    + `<div class="fld"><span>Quantas capas</span><select ${lockM?"disabled":""} onchange="mcS('count',this.value,1,8,0)">${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${String(MS.count)===String(n)?" selected":""}>${n}</option>`).join("")}</select></div>`
+    + mfld("Tempo entre teclas","gap",0,3600,true,"s") + mfld("Rondas (0 = sem fim)","reps",0,9999,false,"×")
+    + `<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","delay",0,60,true,"s")}${mfld("Segurar cada tecla","hold",20,5000,false,"ms")}</details>` + mrun("capas") + `</div>`;
+  const zz = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">🅩</span><b>Carregar no Z</b><span class="ctl-p ${run&&m.id==="z"?"on":""}">${run&&m.id==="z"?"A correr":"Parada"}</span></div>${mfld("Tempo entre cada Z","zgap",10,60000,false,"ms")}<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","zdelay",0,60,true,"s")}${mfld("Segurar o Z","zhold",10,5000,false,"ms")}</details>${mrun("z")}</div>`;
+  const rr = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">🖱</span><b>RightClick</b><span class="ctl-p ${run&&m.id==="rclick"?"on":""}">${run&&m.id==="rclick"?"A correr":"Parada"}</span></div>${mfld("Tempo entre cliques","rgap",10,60000,false,"ms")}<details class="adv"><summary>Opções avançadas</summary>${mfld("Esperar antes de começar","rdelay",0,60,true,"s")}${mfld("Segurar o clique","rhold",10,5000,false,"ms")}</details>${mrun("rclick")}</div>`;
+  $("list").innerHTML = h + capas + zz + rr + (run?`<div class="ctl-m" style="margin:6px 4px">Para mudar os valores, pára primeiro a macro.</div>`:"") + `<div style="height:110px"></div>`; ctlBar();
 }
 const INST = { ev:null, ios: /iphone|ipad|ipod/i.test(navigator.userAgent),
   standalone: () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true,
@@ -920,7 +1005,8 @@ const INST = { ev:null, ios: /iphone|ipad|ipod/i.test(navigator.userAgent),
 window.addEventListener("beforeinstallprompt", e=>{ e.preventDefault(); INST.ev = e; });
 window.addEventListener("appinstalled", ()=>{ INST.ev = null; if(UI.tab==="set") renderSet(); });
 function setSub(x){ UI.sub = x; render(); window.scrollTo(0,0); }
-function renderSet(){
+function renderSet(force){
+  const ae = document.activeElement; if(!force && ae && /^(INPUT|SELECT)$/.test(ae.tagName) && $("list").contains(ae)) return;
   if(UI.sub==="okey" || UI.sub==="macro"){ renderCtl(); return; }
   const st = CTL.st, on = ctlOnline(), o = (st&&st.okey)||{}, m = (st&&st.macro)||{};
   const row = (ico,t,sm,pill,go) => `<button class="set-r" onclick="${go}"><span class="set-i">${ico}</span><span class="set-t"><b>${t}</b><small>${sm}</small></span>${pill||""}<span class="set-a">›</span></button>`;
