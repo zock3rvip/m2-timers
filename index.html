@@ -418,6 +418,26 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .cgrp>.rbg img{height:100%;width:auto;object-fit:contain;opacity:.3}
 .biocard>.rbg{position:absolute;right:62px;top:8px;height:60px;width:90px;z-index:-1;pointer-events:none;display:flex;justify-content:flex-end;align-items:center}
 .biocard>.rbg img{height:100%;width:auto;object-fit:contain;opacity:.28}
+
+/* ===== Controlo do PC ===== */
+.ctl-pc{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:18px;background:var(--panel);border:1px solid var(--line);margin-bottom:12px;font-size:13px}
+.ctl-pc i{flex:none;width:11px;height:11px;border-radius:50%;background:#6b7280}.ctl-pc.on i{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.ctl-pc b{font-size:14px}.ctl-pc span{color:var(--muted);margin-left:auto;text-align:right;font-size:12px}
+.ctl-c{padding:14px;border-radius:20px;background:var(--panel);border:1px solid var(--line);margin-bottom:12px}
+.ctl-h{display:flex;align-items:center;gap:10px;margin-bottom:10px}.ctl-h b{font-size:16px}
+.ctl-p{margin-left:auto;font-size:11px;font-weight:800;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.07);color:var(--muted)}.ctl-p.on{background:rgba(52,211,153,.16);color:var(--ok)}
+.ctl-l{font-size:13px;color:#d6d9ee;margin:4px 0}.ctl-m{font-size:12px;color:var(--muted);margin:4px 0 8px}
+.ctl-bar{position:relative;height:26px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0}
+.ctl-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:repeating-linear-gradient(45deg,rgba(255,255,255,.18) 0 10px,transparent 10px 20px),linear-gradient(135deg,var(--a1),var(--a2));background-size:28px 28px,100% 100%;animation:ctlst .8s linear infinite}
+.ctl-bar u{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-decoration:none;font-weight:800;font-size:13px;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+@keyframes ctlst{to{background-position:28px 0,0 0}}
+.ctl-ch{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.ctl-ch span{padding:5px 10px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid var(--line);font-size:13px;font-weight:700}
+.ctl-b{display:flex;gap:8px;margin-top:10px}
+.cbtn{flex:1;border:0;border-radius:14px;padding:13px 10px;font-weight:800;font-size:15px;color:#fff;background:linear-gradient(135deg,var(--a1),var(--a2))}
+.cbtn.stop{background:linear-gradient(135deg,#ef4444,#f43f5e)}.cbtn:disabled{opacity:.35}
+.ctl-mr{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.ctl-mr:first-of-type{border-top:0}
+.ctl-mr .n{flex:1;font-weight:700;font-size:14px}.ctl-mr .n small{display:block;font-weight:500;font-size:11.5px;color:var(--muted)}
+.ctl-mr .cbtn{flex:none;padding:9px 16px;font-size:13px}
 </style>
 </head>
 <body>
@@ -810,6 +830,82 @@ function bioTickM(){
   return ch;
 }
 
+
+// ===== Controlo do PC: manda ordens ao Helparino do PC (mesma conta) e mostra o que ele está a fazer =====
+const CTL = {st:null, upd:"", seenAt:0, busy:false, poll:0, note:""};
+const ctlOnline = () => !!CTL.st && CTL.seenAt && Date.now()-CTL.seenAt < 75000;
+async function ctlPoll(force){
+  if(CTL.busy || !CUR || (!force && Date.now()-CTL.poll < 2500)) return;
+  CTL.busy = true; CTL.poll = Date.now();
+  try{
+    const r = await SB.rest("m2_status?select=data,updated_at&limit=1");
+    const row = r && r[0];
+    if(row){
+      const first = !CTL.upd, changed = row.updated_at !== CTL.upd;
+      if(changed){ CTL.upd = row.updated_at; if(!first || Math.abs(Date.now()-Date.parse(row.updated_at)) < 75000) CTL.seenAt = Date.now(); }
+      const j = JSON.stringify(row.data), diff = j !== JSON.stringify(CTL.st);
+      CTL.st = row.data;
+      if(UI.tab==="ctl" && (diff || changed)) renderCtl();
+    } else { CTL.st = null; if(UI.tab==="ctl") renderCtl(); }
+  }catch(e){}
+  CTL.busy = false;
+}
+async function ctlSend(cmd, args, ask){
+  if(ask && !confirm(ask)) return;
+  if(!ctlOnline()){ toast("O PC não está ligado ao Helparino", "bad"); return; }
+  try{
+    const r = await SB.rest("m2_cmds", {method:"POST", headers:{Prefer:"return=representation"}, body:JSON.stringify({cmd, args:args||{}})});
+    const id = r && r[0] && r[0].id; toast("Ordem enviada…");
+    for(let i=0;i<20 && id;i++){
+      await new Promise(x=>setTimeout(x,1000));
+      const q = await SB.rest("m2_cmds?select=status,result&id=eq."+id);
+      const c = q && q[0]; if(!c) break;
+      if(c.status!=="pending"){ toast((c.status==="done"?"✔ ":"⚠ ")+(c.result||""), c.status==="done"?undefined:"bad"); break; }
+      if(i===19) toast("O PC não respondeu (Helparino fechado ou sem rede?)", "bad");
+    }
+  }catch(e){ toast(String(e.message||e).indexOf("403")>=0 || String(e.message||e).indexOf("401")>=0 ? "Sem permissão para esta ordem" : "Não consegui enviar a ordem", "bad"); }
+  ctlPoll(true);
+}
+const ctlFmt = ms => { const s = Math.max(0, Math.ceil(ms/1000)); return s>=60 ? Math.floor(s/60)+":"+String(s%60).padStart(2,"0") : s+" s"; };
+function ctlMacroLeft(m){ return m && typeof m.left==="number" ? Math.max(0, m.left - (Date.now()-CTL.seenAt)) : null; }
+function renderCtl(){
+  const st = CTL.st, on = ctlOnline();
+  let h = `<div class="ctl-pc ${on?"on":""}"><i></i><b>${on?"PC ligado":"PC sem sinal"}</b><span>${on?"Helparino aberto no PC":"Abre o Helparino no PC com esta conta"}</span></div>`;
+  if(!st){ $("list").innerHTML = h + `<div class="empty"><div class="eico">🎮</div><b>Ainda sem dados do PC</b>Abre o Helparino no PC (versão nova) e deixa a opção «Controlo pelo telemóvel» ligada no separador do Okey.</div>`; return; }
+  const o = st.okey||{}, m = st.macro||{}, off = !on;
+  const sum = (o.chars||[]).reduce((a,c)=>({j:a.j+c.j,g:a.g+c.g,s:a.s+c.s,b:a.b+c.b}),{j:0,g:0,s:0,b:0});
+  let ok = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">🃏</span><b>Okeys</b><span class="ctl-p ${o.on?"on":""}">${o.on?"A correr":"Parado"}</span></div>`;
+  if(o.on){
+    ok += `<div class="ctl-l">${o.cur?"👤 <b>"+esc(o.cur)+"</b>"+(o.pn>1?" · personagem "+(o.pi+1)+"/"+o.pn:""):"A jogar"}</div>`;
+    const pct = o.total>0 ? Math.min(100, 100*(o.done||0)/o.total) : 100;
+    ok += `<div class="ctl-bar"><i style="width:${pct.toFixed(1)}%"></i><u>${o.total>0 ? (o.done||0)+" / "+o.total+" jogos" : (o.done||0)+" jogos (até acabarem os baralhos)"}</u></div>`;
+    ok += `<div class="ctl-ch"><span>🥇 ${sum.g}</span><span>🥈 ${sum.s}</span><span>🥉 ${sum.b}</span></div>`;
+    ok += `<div class="ctl-m">${esc(o.msg||"")}</div>`;
+  } else {
+    if(o.msg) ok += `<div class="ctl-m">${esc(o.msg)}</div>`;
+    ok += `<div class="ctl-l">${(o.plan||[]).length ? "Plano: "+o.plan.map(x=>esc(x.n)+" ×"+(x.j||"todos")).join(" · ") : "Sem plano: usa o personagem escolhido no PC"}</div>`;
+    if(o.can===false) ok += `<div class="ctl-m">⚠ Esta conta não tem permissão para o robot dos okeys.</div>`;
+  }
+  ok += `<div class="ctl-b">${o.on ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('okey_stop')">⏹ Parar okeys</button>`
+    : `<button class="cbtn" ${off||o.can===false||o.api===false?"disabled":""} onclick="ctlSend('okey_start',{},'Ligar os okeys no PC? Cada jogo gasta 30000 Yang e 1 baralho e o rato do PC vai ser usado.')">▶ Ligar okeys</button>`}</div></div>`;
+  const mrow = (id,ico,name) => { const run = m.st==="play" && m.id===id;
+    return `<div class="ctl-mr"><span style="font-size:20px">${ico}</span><span class="n">${name}<small>${run ? (id==="capas" ? "A puxar capas"+(m.key?" · tecla "+esc(m.key):"")+(m.rep?" · ronda "+(m.rep+1):"") : "A correr") : "Parada"}</small></span>
+      ${run ? `<button class="cbtn stop" ${off?"disabled":""} onclick="ctlSend('macro_stop')">⏹ Parar</button>` : `<button class="cbtn" ${off||m.st==="play"?"disabled":""} onclick="ctlSend('macro_start',{id:'${id}'})">▶ Ligar</button>`}</div>`; };
+  const capRun = m.st==="play" && m.id==="capas" && typeof m.left==="number";
+  let mc = `<div class="ctl-c"><div class="ctl-h"><span style="font-size:22px">⌨️</span><b>Macros</b><span class="ctl-p ${m.st==="play"?"on":""}">${m.st==="play"?"A correr":"Paradas"}</span></div>`
+    + (capRun ? `<div class="ctl-l">${m.start?"⏱ A começar…":"⏱ Próxima capa · tecla "+esc(m.nk||"")}</div><div class="ctl-bar"><i id="ctlbar-i" style="width:0%"></i><u id="ctlbar-t"></u></div>` : "")
+    + mrow("capas","🧥","Puxar packs de capas") + mrow("z","🅩","Carregar no Z") + mrow("rclick","🖱","RightClick") + `</div>`;
+  $("list").innerHTML = h + ok + mc; ctlBar();
+}
+function ctlBar(){
+  const i = $("ctlbar-i"), t = $("ctlbar-t"); if(!i || !t || !CTL.st) return;
+  const m = CTL.st.macro||{}, left = ctlMacroLeft(m); if(left===null) return;
+  const per = Math.max(1, m.per||1), pct = Math.max(0, Math.min(100, 100*(1-left/per)));
+  i.style.width = pct.toFixed(1)+"%"; t.textContent = ctlFmt(left);
+}
+setInterval(()=>{ if(UI.tab==="ctl" && !document.hidden){ ctlBar(); if(CTL.st && (ctlOnline() !== CTL._on)){ CTL._on = ctlOnline(); renderCtl(); } } }, 300);
+setInterval(()=>{ if(CUR && UI.tab==="ctl" && !document.hidden) ctlPoll(); }, 3000);
+
 // ===== Desenhar =====
 function render(){
   if(!CUR) return;
@@ -817,16 +913,17 @@ function render(){
   const flag = p => { const st = cnt(p).map(state); return st.includes("done")||st.includes("over") ? "bad" : st.includes("warn") ? "w" : p==="boss"&&st.includes("run") ? "run" : ""; };
   const bioRun = (S.chars||[]).reduce((n,c)=>{ const x = ((S.todos||{})[c]||[]).find(y=>isBio(y.t)); return n + (x ? (x.bs?1:0)+(x.ys?1:0) : 0); },0);
   const cnt2 = k => k==="bio" ? {length:bioRun} : cnt(k), flag2 = k => k==="bio" ? (bioRun?"run":"") : flag(k);
-  $("tabs").innerHTML = [["boss","⚔","Boss"],["trajes","✦","Trajes"],["pets","❖","Pets"],["bio","🧪","Biólogo"]].map(([k,i,n])=>{ const f = flag2(k), cnt = cnt2;
+  $("tabs").innerHTML = [["boss","⚔","Boss"],["trajes","✦","Trajes"],["pets","❖","Pets"],["bio","🧪","Biólogo"],["ctl","🎮","PC"]].map(([k,i,n])=>{ const f = flag2(k), cnt = cnt2;
     return `<button class="${UI.tab===k?"on":""}" onclick="setTab('${k}')"><span class="ti">${i}${cnt(k).length?`<span class="n">${cnt(k).length}</span>`:""}</span><span class="tl">${n}</span>${f?`<span class="dot ${f==="w"?"":f}"></span>`:""}</button>`; }).join("");
   renderHero();
   const run = bosses().filter(t=>t.end).length;
-  $("sech").innerHTML = `<h1>${UI.tab==="boss"?"⚔ Bosses":UI.tab==="trajes"?"✦ Trajes":UI.tab==="bio"?"🧪 Biólogo":"❖ Pets"}</h1>`+
+  $("sech").innerHTML = `<h1>${UI.tab==="boss"?"⚔ Bosses":UI.tab==="trajes"?"✦ Trajes":UI.tab==="bio"?"🧪 Biólogo":UI.tab==="ctl"?"🎮 Controlo do PC":"❖ Pets"}</h1>`+
     (UI.tab==="boss" ? `<span class="status ${run?"":"off"}">${run?run+" ativo"+(run>1?"s":""):"Nenhum ativo"}</span>` : "");
 
-  $("fab").style.display = UI.tab==="boss"||UI.tab==="bio" ? "none" : "";
+  $("fab").style.display = UI.tab==="boss"||UI.tab==="bio"||UI.tab==="ctl" ? "none" : "";
   if(UI.tab==="boss"){ $("filters").style.display = "none"; renderBosses(); return; }
   if(UI.tab==="bio"){ $("filters").style.display = "none"; renderBio(); return; }
+  if(UI.tab==="ctl"){ $("filters").style.display = "none"; renderCtl(); ctlPoll(); return; }
   if(S.chars.length){
     $("filters").style.display = "";
     $("filters").innerHTML = `<button class="chip ${!UI.filter?"on":""}" onclick="setFilter('')">Todos</button>` +
